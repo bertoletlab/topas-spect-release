@@ -6,6 +6,13 @@ All notable changes to `topas-spect` are documented here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+- The paper describing the package is accepted in *Physics in Medicine & Biology*
+  ([10.1088/1361-6560/aebd36](https://doi.org/10.1088/1361-6560/aebd36)). `CITATION.cff` names it as
+  the preferred citation, the README, the docs home page and the website citation page cite it, and
+  `.zenodo.json` links it to future archived versions (`isDocumentedBy`). The website citation page
+  no longer names v1.0.0.
+
 ## [1.2.0] - 2026-10-27
 
 Archived at [10.5281/zenodo.23699194](https://doi.org/10.5281/zenodo.23699194). The concept DOI,

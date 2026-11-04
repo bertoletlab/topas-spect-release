@@ -30,5 +30,13 @@
     "dosimetry"
   ],
   "version": "1.2.0",
-  "publication_date": "2026-10-27"
+  "publication_date": "2026-10-27",
+  "related_identifiers": [
+    {
+      "identifier": "10.1088/1361-6560/aebd36",
+      "relation": "isDocumentedBy",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    }
+  ]
 }

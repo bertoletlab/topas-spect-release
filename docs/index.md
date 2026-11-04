@@ -48,4 +48,10 @@ through the [OpenTOPAS documentation](https://opentopas.readthedocs.io/) first, 
 ## Citing and licensing
 
 OpenTOPAS-SPECT is released under the MIT License. If you use it in published work, please cite the
-project (see the repository's `CITATION` file) alongside OpenTOPAS and Geant4.
+paper that describes it:
+
+> Onecha V V and Bertolet A 2026 OpenTOPAS-SPECT: an extension for full-physics clinical and preclinical SPECT simulation. *Phys. Med. Biol.* [https://doi.org/10.1088/1361-6560/aebd36](https://doi.org/10.1088/1361-6560/aebd36)
+
+To name the exact version you ran, also cite its Zenodo archive (concept DOI
+[10.5281/zenodo.21251782](https://doi.org/10.5281/zenodo.21251782); each release's version DOI is in the
+changelog). Cite OpenTOPAS and Geant4 alongside.

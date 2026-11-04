@@ -10,6 +10,7 @@
   <a href="https://topas-spect-release.readthedocs.io/"><img src="https://img.shields.io/badge/docs-Read%20the%20Docs-8CA1AF?logo=readthedocs&logoColor=white" alt="Documentation"></a>
   <a href="https://github.com/bertoletlab/topas-spect-release/releases"><img src="https://img.shields.io/github/v/release/bertoletlab/topas-spect-release?label=release&color=1f2a56" alt="Release"></a>
   <a href="https://doi.org/10.5281/zenodo.21251782"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21251782.svg" alt="DOI"></a>
+  <a href="https://doi.org/10.1088/1361-6560/aebd36"><img src="https://img.shields.io/badge/Paper-Phys.%20Med.%20Biol.%202026-1f2a56" alt="Paper: Phys. Med. Biol. 2026"></a>
   <img src="https://img.shields.io/badge/OpenTOPAS-4.2.p2-1f2a56" alt="OpenTOPAS 4.2.p2">
 </p>
 
@@ -195,8 +196,14 @@ a hosted site with `mkdocs build`, or on Read the Docs via the included `.readth
 
 ## Citation
 
-If you use OpenTOPAS-SPECT in published work, please cite it via [`CITATION.cff`](CITATION.cff),
-alongside OpenTOPAS and Geant4.
+If you use OpenTOPAS-SPECT in published work, please cite the paper that describes it:
+
+> Onecha V V and Bertolet A 2026 OpenTOPAS-SPECT: an extension for full-physics clinical and preclinical SPECT simulation. *Phys. Med. Biol.* https://doi.org/10.1088/1361-6560/aebd36
+
+To name the exact version you ran, also cite its Zenodo archive. The concept DOI
+[10.5281/zenodo.21251782](https://doi.org/10.5281/zenodo.21251782) resolves to the newest version, and
+each release lists its own version DOI in [`CHANGELOG.md`](CHANGELOG.md). [`CITATION.cff`](CITATION.cff)
+carries both, and OpenTOPAS and Geant4 should be cited alongside.
 
 ## License
 
