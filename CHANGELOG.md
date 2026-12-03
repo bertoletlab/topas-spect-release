@@ -6,12 +6,109 @@ All notable changes to `topas-spect` are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **`TsForcedDetectionOrbit` (`ForcedDetectionOrbit`): every view of a SPECT orbit from one photon
+  transport.** One virtual scoring plane per view (`ViewAngles`, `ViewRadii`, so a body-contour orbit
+  is a list), each scored at the photon's first crossing with `ForcedDetectionProjection`'s
+  collimator model. The photon is not killed. Per view the estimator is the single-view one:
+  `tests/test_orbit_equivalence.py` reproduces one `ForcedDetectionProjection` deck per view row for
+  row (7 views, uneven angles and radii, Symbia ME numbers with ray-traced penetration,
+  113 + 208 keV). Views share histories, so their Monte Carlo errors are correlated; take per-view
+  uncertainty from independent seeds. The scorer attaches to one parallel-world `TsCylinder` shell
+  and refuses one that does not contain every plane (`SPECT_FDO_Shell`). For 120 views in that
+  phantom it used 90x less execution CPU than 120 single-view decks (192 s against 17,329 s at
+  1e7 photons); the scorer adds 22 % over transport alone. Example:
+  `examples/vr/forced_detection_orbit.txt`.
+- Two list-mode size controls for both forced-detection scorers, off by default:
+  `ScoreEnergyMin`/`ScoreEnergyMax` (drop photons whose true energy no window can use) and
+  `RouletteTransmissionFraction` (unbiased Russian roulette on low-transmission rows).
+
+### Changed
+- `TsForcedDetectionProjection`: the per-photon projection is factored into `ScoreProjected()`, and
+  its members are `protected`, so the orbit scorer reuses them. Output and random-number use are
+  unchanged when the new parameters are unset (the equivalence test runs the unchanged path as its
+  reference).
+- **`systems/starguide.txt` recalibrated to published sensitivity as well as resolution.** The
+  earlier analog (round holes 1.08 mm, septa 1.38 mm, length 25 mm) gave 15.0 cps/MBq per column for
+  99mTc at 15 cm in an explicit-transport check, about 0.15 of the 97.1 cps/MBq measured by Zorz et
+  al. 2024 (EJNMMI Phys 11:69), with a PSF FWHM of 6.5 mm against 9.91 mm. The preset now uses square
+  holes on the 2.46 mm pixel pitch (side 1.80 mm, septa 0.66 mm, length 34 mm), which gave 97.2 +- 1.3
+  cps/MBq and 9.65 mm at 15 cm, and 6.89 mm at 10 cm against 6.96 mm. Collimator and crystal
+  placements move with the 34 mm length. Absolute counts from StarGuide decks built before this
+  change run about 6-7x low. Still an analog: the vendor geometry stays unpublished.
+- `tools/make_ring_motion.py` passes the preset's `HoleShape` and `Lattice` to each column, and both
+  StarGuide ring examples were rebuilt with the new collimator (column blocks only; `--no-collimator`
+  output unchanged).
+
+### Added
+- `tools/czt_response.py`: post-processing CZT energy response for `EDepSpectrum` events with
+  `RecordLocalPosition`. Depth-dependent charge induction from the weighting potential of a square
+  pixel with hole trapping (Hecht form), then Gaussian resolution with a fractional FWHM linear in
+  energy. Default hole mu-tau 65e-6 cm^2/V and field 1000 V/cm from Huh et al. 2023 (Med Phys
+  50:3726, a Redlen module); electron trapping off by default, since the measured StarGuide resolution
+  already bounds it. Charge sharing between pixels is outside the model. Tests:
+  `tests/test_czt_response.py`.
+  In a planar 177Lu check in air with the StarGuide preset, the default tail lowered the
+  208/113 window ratio from 1.14 (as measured in air by Ferri et al. 2022, J Nucl Med 63 suppl 2:2440)
+  to 0.80; the defaults were not fitted to a StarGuide, and the docstring asks for a mu-tau fitted to a
+  measured spectrum before use with 177Lu.
+
 ### Documentation
 - The paper describing the package is accepted in *Physics in Medicine & Biology*
   ([10.1088/1361-6560/aebd36](https://doi.org/10.1088/1361-6560/aebd36)). `CITATION.cff` names it as
   the preferred citation, the README, the docs home page and the website citation page cite it, and
   `.zenodo.json` links it to future archived versions (`isDocumentedBy`). The website citation page
   no longer names v1.0.0.
+
+### Fixed
+- **Ring tool crystals: CZT material and the 2.46 mm StarGuide pitch.** `tools/make_ring_motion.py`
+  built every column crystal from `G4_CADMIUM_TELLURIDE` (CdTe, 6.2 g/cm3) although each deck defines
+  the CZT of `systems/starguide.txt` (Cd0.9Zn0.1Te, 5.78 g/cm3); both systems now use that CZT (the
+  generic ring has no reason to differ). The StarGuide crystal measured 39.30 x 275.0 mm, so its
+  `StarGuideProjection` pixels came out at 2.4562 x 2.4554 mm against the 2.46 mm collimator pitch; it
+  now spans 16 x 112 pixels of 2.46 mm (39.36 x 275.52 mm), which also moves the docked radii by at
+  most 0.01 mm. `examples/acquisition/starguide_ring_acquire.txt` was regenerated with the command of
+  c3c8ca3 (`--system starguide --ellipse 150 100 --acquire --napproach 16`); the hand-curated
+  `starguide_ring.txt` took these crystal edits plus the CZT material definition (its motion
+  values unchanged). Test `test_crystal_material_and_pixels` in `tests/test_ring_motion.py`.
+- **CZT mass fractions corrected to Cd0.9Zn0.1Te.** The CZT material in `systems/starguide.txt`,
+  `systems/dspect.txt`, `systems/ge870czt_wehr.txt`, `systems/detector_czt.txt` and
+  `examples/design/pixelated_detector.txt` used
+  Cd 0.4632 / Zn 0.0300 / Te 0.5068, which corresponds to 1.15 metal atoms per Te. With atomic masses
+  Cd 112.414, Zn 65.38 and Te 127.60 (formula mass 235.3106), Cd0.9Zn0.1Te gives Cd 0.42995 / Zn 0.02778 /
+  Te 0.54227 by mass, summing to 1. The change moves the attenuation coefficient by about -0.7 % at 113 keV
+  and -0.5 % at 208 keV and the 208 keV full-energy fraction of a 7.25 mm slab by +0.45 %.
+  `tools/make_ring_motion.py` wrote the rounded 0.430 / 0.028 / 0.542 and now writes the corrected fractions;
+  `examples/acquisition/starguide_ring_acquire.txt` was regenerated and differs in that line only.
+- **Ring-motion decks put the wrong configuration on some frames, and the last frame on the first.**
+  OpenTOPAS Step time features read `Times` as the right edge of each step and wrap at the last entry
+  (`TsDoubleFromTimeFeatureStep`: `upper_bound(t)`, `t -= Times[last]`), whereas `tools/make_ring_motion.py`
+  wrote left edges (`0 1 ... N-1`, `TimelineEnd = N-1`), so frames shifted to the next value and the last
+  frame of the RETRACT phase fell back to HOME. The tool now writes right edges (`1 2 ... N`,
+  `TimelineEnd = N`, one second per frame); nothing else in its output changes, `--no-collimator`
+  included. Both StarGuide ring examples carry the corrected `Times`. `tests/test_step_times.py` emulates
+  the OpenTOPAS lookup and checks that every frame of the tool output and of the shipped examples lands on
+  its planned value, the last frame included.
+- **The StarGuide ring decks carried bare CZT columns, with no collimator and no shielding.**
+  `tools/make_ring_motion.py` now builds each column as a moving group (`Det<i>`, origin at the
+  collimator face) holding a tungsten `TsParallelHoleCollimator` with the `systems/starguide.txt`
+  numbers (16 x 112 holes at 2.46 mm), the CZT crystal (`Crystal<i>`) and a tungsten housing open at
+  the front (`--housing-side` 4 mm, `--housing-back` 6 mm). Docking now clears the housing width, and
+  the `--acquire` scorers read `Crystal<i>`. A collimator alone was insufficient: in a 177Lu IEC test
+  the bare crystal sides admitted about 100 times the collimated photopeak rate (95 % of 113 keV
+  events within 1.7 mm of a side edge), and the housing brought the events back to an even spread
+  across the crystal. `--no-collimator` reproduces the earlier decks byte-identically, for motion
+  display only; `--preset` picks another collimator, and a system without a preset now needs one of
+  the two. `examples/acquisition/starguide_ring_acquire.txt` was regenerated (`--ellipse 150 100
+  --acquire --napproach 16`) and `starguide_ring.txt` converted to this column build. Both
+  build with no overlaps at the first time bin and at the sweep extremes (start times 18, 22, 26
+  and 30 s); `tests/test_ring_motion.py` passes.
+
+### Changed
+- **IEC lung-insert density is a generator option.** `tools/make_qa_phantom.py nema-iec
+  --lung-density` (g/cm3, default 0.3, unchanged output) sets the foam density, and the deck comment
+  asks users to take it from their phantom's CT, since a foam fill far below 0.3 g/cm3 would make the
+  default overstate the lung attenuation.
 
 ## [1.2.0] - 2026-10-27
 

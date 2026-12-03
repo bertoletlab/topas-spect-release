@@ -128,10 +128,33 @@ def test_no_collision():
     assert any(Rc[i] > naive[i] + 0.5 for i in range(N)), "collision-safe radii should exceed naive at the narrow ends"
 
 
+def test_crystal_material_and_pixels():
+    """Crystals use the CZT defined in the deck (Cd0.9Zn0.1Te, 5.78 g/cm3, as systems/starguide.txt), and
+    StarGuide scorer pixels sit on the 2.46 mm collimator pitch (16 x 112 per column)."""
+    import re, subprocess
+    tool = os.path.join(os.path.dirname(__file__), "..", "tools", "make_ring_motion.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        for system, extra in (("starguide", ["--acquire"]), ("ring", ["--no-collimator"])):
+            out = os.path.join(tmp, f"{system}.txt")
+            subprocess.run([sys.executable, tool, "--system", system, "--ellipse", "150", "100",
+                            "--out", out] + extra, check=True, capture_output=True)
+            txt = open(out).read()
+            # crystals are Crystal<i> inside each column group, or the bare Det<i> boxes with --no-collimator
+            mats = re.findall(r's:Ge/(?:Crystal|Det)\d+/Material = "([^"]+)"', txt)
+            assert mats and set(mats) == {"CZT"}, f"{system}: crystal materials {set(mats)}"
+            assert 'uv:Ma/CZT/Fractions = 3 0.42995 0.02778 0.54227' in txt
+            assert 'd:Ma/CZT/Density = 5.78 g/cm3' in txt
+            assert "G4_CADMIUM_TELLURIDE" not in txt
+        sg = open(os.path.join(tmp, "starguide.txt")).read()
+        assert set(re.findall(r"PixelSize[XY] = ([0-9.]+) mm", sg)) == {"2.4600"}
+        assert set(re.findall(r"NPixelsX = (\d+)", sg)) == {"16"} and set(re.findall(r"NPixelsY = (\d+)", sg)) == {"112"}
+
+
 if __name__ == "__main__":
     test_contour_recovery()
     test_docking_and_facing()
     test_contour_from_radii()
     test_table_arm_removal()
     test_no_collision()
+    test_crystal_material_and_pixels()
     print("PASS: contour recovery + docking/facing + table/arm removal + collision-safe rotation")

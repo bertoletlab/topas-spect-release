@@ -1,10 +1,20 @@
-# GE StarGuide, WEHR-analog collimator (tungsten septa) + CZT crystal.
+# GE StarGuide, pixel-registered square-hole tungsten collimator (calibrated analog) + CZT crystal.
 #
 # ENERGY RANGE: 40-279 keV. This scanner does NOT image the Ac-225 440 keV line;
 # use the 218 keV (Fr-221) line only. Do not configure a 440 keV window here.
 #
-# The StarGuide collimator micro-geometry is unpublished (GE); the values below are a
-# calibrated WEHR-analog set that reproduces the measured response, not vendor drawings.
+# The StarGuide collimator micro-geometry is unpublished (GE); the values below are a calibrated
+# analog, not vendor drawings. Square holes on the 2.46 mm pixel pitch, calibrated (2026-11) to the
+# published 99mTc planar sensitivity and system resolution of Zorz et al. 2024, EJNMMI Phys 11:69
+# (97.1 cps/MBq per column at 15 cm, +-10 % window; FWHM 9.91 mm at 15 cm, 6.96 mm at 10 cm).
+# Explicit-transport check, one column with its tungsten housing, point source in air, 5e7 photons,
+# energy-weighted event centroid binned to 2.46 mm pixels: 97.2 +- 1.3 cps/MBq and FWHM 9.65 mm at
+# 15 cm; 100.1 +- 1.3 cps/MBq and FWHM 6.89 mm at 10 cm.
+# Superseded values (round holes 1.08 mm, septa 1.38 mm, length 25 mm) matched no published
+# sensitivity: the same check gave 15.0 +- 0.2 cps/MBq (about 0.15 of the published value) and
+# FWHM 6.5 mm at 15 cm. Absolute counts from decks built before this change run about 6-7x low.
+# Energy response (resolution, CZT low-energy tail) is not part of transport: apply it in
+# post-processing, e.g. tools/czt_response.py.
 #
 # IncludeFile fragment. Defines materials + Ge/Collim (hole/septum/length) + Ge/Crystal
 # (material + thickness). The including deck must add World, physics, source, scorer, the
@@ -12,12 +22,12 @@
 # See systems/README.md for the full contract. Include exactly one preset per deck.
 #
 # Recommended placement (front collimator face at z = 0):
-#   d:Ge/Collim/TransZ  = 12.5 mm       # CollimatorLength / 2
-#   d:Ge/Crystal/TransZ = 28.875 mm     # 0.25 mm gap behind the collimator back face
+#   d:Ge/Collim/TransZ  = 17.0 mm       # CollimatorLength / 2
+#   d:Ge/Crystal/TransZ = 37.875 mm     # 0.25 mm gap behind the collimator back face
 # Detector pixelation: 2.46 mm CZT pixels -> set Ge/Crystal/XBins,YBins to the pixel pitch.
 # Photopeak window (apply in post-processing): Ac-225 218 keV, 20% -> 196-240 keV.
 # Fast-path (TsForcedDetectionProjection) collimator numbers:
-#   HoleDiameter 1.08 mm, SeptalThickness 1.38 mm, CollimatorLength 25.0 mm.
+#   HoleDiameter 1.80 mm, SeptalThickness 0.66 mm, CollimatorLength 34.0 mm, HoleShape "Square".
 
 # --- Collimator septa: tungsten ---
 sv:Ma/Tungsten/Components = 1 "Tungsten"
@@ -26,16 +36,18 @@ d:Ma/Tungsten/Density     = 19.3 g/cm3
 
 # --- Crystal: cadmium zinc telluride (CZT) ---
 sv:Ma/CZT/Components = 3 "Cadmium" "Zinc" "Tellurium"
-uv:Ma/CZT/Fractions  = 3 0.4632 0.0300 0.5068
+uv:Ma/CZT/Fractions  = 3 0.42995 0.02778 0.54227   # Cd0.9Zn0.1Te by mass (Cd 112.414, Zn 65.38, Te 127.60)
 d:Ma/CZT/Density     = 5.78 g/cm3
 
-# --- Collimator geometry (WEHR-analog) ---
+# --- Collimator geometry (calibrated square-hole analog, pitch 2.46 mm = CZT pixel) ---
 s:Ge/Collim/Type             = "TsParallelHoleCollimator"
 s:Ge/Collim/Parent           = "World"
 s:Ge/Collim/Material         = "Tungsten"
-d:Ge/Collim/HoleDiameter     = 1.08 mm
-d:Ge/Collim/SeptalThickness  = 1.38 mm
-d:Ge/Collim/CollimatorLength = 25.0 mm
+d:Ge/Collim/HoleDiameter     = 1.80 mm        # square hole side
+d:Ge/Collim/SeptalThickness  = 0.66 mm
+d:Ge/Collim/CollimatorLength = 34.0 mm
+s:Ge/Collim/HoleShape        = "Square"
+s:Ge/Collim/Lattice          = "Square"
 s:Ge/Collim/Hole/Material    = "Vacuum"
 
 # --- Crystal geometry (CZT, 7.25 mm thick) ---

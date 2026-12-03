@@ -31,6 +31,9 @@ python3 tools/make_ring_motion.py --system starguide --radii 91 94 140 157 138 1
 | `--acquire` | also write activity and one projection scorer per detector |
 | `--histories N` | background histories per time step with `--acquire` (each lesion takes 5%) |
 | `--pixel MM` | detector pitch with `--acquire`, which sets the scorers' pixel counts |
+| `--preset FILE` | collimator preset (default: the system's own, `systems/starguide.txt`) |
+| `--housing-side MM`, `--housing-back MM` | tungsten housing walls around each column (4 and 6 mm) |
+| `--no-collimator` | bare CZT columns, for motion display only (photons then enter the crystal sides) |
 | `--out FILE` | output motion deck |
 
 ## `export_interfile.py`

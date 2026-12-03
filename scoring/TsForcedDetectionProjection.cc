@@ -319,6 +319,35 @@ TsForcedDetectionProjection::TsForcedDetectionProjection(
 	if (fPm->ParameterExists(GetFullParmName("ListMode")))
 		fListMode = fPm->GetBooleanParameter(GetFullParmName("ListMode"));
 
+	// Disk controls (see the header). Both default off, so existing decks are unchanged.
+	fRouletteFraction = 0.0;
+	if (fPm->ParameterExists(GetFullParmName("RouletteTransmissionFraction")))
+		fRouletteFraction = fPm->GetUnitlessParameter(GetFullParmName("RouletteTransmissionFraction"));
+	if (fRouletteFraction < 0.0 || fRouletteFraction > 1.0) {
+		G4cerr << "TsForcedDetectionProjection: RouletteTransmissionFraction must lie in [0, 1]."
+			   << G4endl;
+		fPm->AbortSession(1);
+	}
+	fRouletteThreshold = fRouletteFraction * fHoleFraction;
+
+	fHasEnergyGate = false;
+	fScoreEnergyMin = 0.0;
+	fScoreEnergyMax = 0.0;
+	{
+		const G4bool hasMin = fPm->ParameterExists(GetFullParmName("ScoreEnergyMin"));
+		const G4bool hasMax = fPm->ParameterExists(GetFullParmName("ScoreEnergyMax"));
+		if (hasMin != hasMax) {
+			G4cerr << "TsForcedDetectionProjection: set both ScoreEnergyMin and ScoreEnergyMax, or neither."
+				   << G4endl;
+			fPm->AbortSession(1);
+		}
+		if (hasMin && hasMax) {
+			fHasEnergyGate = true;
+			fScoreEnergyMin = fPm->GetDoubleParameter(GetFullParmName("ScoreEnergyMin"), "Energy");
+			fScoreEnergyMax = fPm->GetDoubleParameter(GetFullParmName("ScoreEnergyMax"), "Energy");
+		}
+	}
+
 	// RecordScatterOrder: append the ScatterOrder column separating primary from scatter
 	fRecordScatterOrder = false;
 	if (fPm->ParameterExists(GetFullParmName("RecordScatterOrder")))
@@ -974,28 +1003,33 @@ G4bool TsForcedDetectionProjection::ProcessHits(G4Step* aStep, G4TouchableHistor
 	G4AffineTransform transform = preStepPoint->GetTouchableHandle()
 		->GetHistory()->GetTopTransform();
 	G4ThreeVector localDir = transform.TransformAxis(worldDir);
+	G4ThreeVector localPos = transform.TransformPoint(preStepPoint->GetPosition());
 
+	// Every photon reaching the surface is consumed here, scored or not: in the real camera the
+	// collimator either passes it to the crystal or absorbs it.
+	const G4bool scored = ScoreProjected(E_k, weight, localPos, localDir, scatterOrder,
+										 fDetectorIDValue);
+	aStep->GetTrack()->SetTrackStatus(fStopAndKill);
+	return scored;
+}
+
+
+G4bool TsForcedDetectionProjection::ScoreProjected(G4double E_k, G4double weight,
+													const G4ThreeVector& localPos,
+													const G4ThreeVector& localDir,
+													G4int scatterOrder, G4int detectorID)
+{
 	// cosTheta is the component along local Z (collimator axis)
 	// Positive localZ means photon is traveling INTO the collimator (toward detector)
 	G4double cosTheta = localDir.z();
+	if (cosTheta <= 0.0) return false;   // going away from the detector: cannot contribute
 
-	if (cosTheta <= 0.0) {
-		// Photon going away from detector — kill it, it can't contribute
-		aStep->GetTrack()->SetTrackStatus(fStopAndKill);
-		return false;
-	}
+	if (fHasEnergyGate && (E_k < fScoreEnergyMin || E_k > fScoreEnergyMax)) return false;
 
 	// Compute analytical collimator transmission
 	fCurrentEnergy = E_k;
 	G4double T = ComputeTransmission(cosTheta);
-	if (T <= 0.0) {
-		aStep->GetTrack()->SetTrackStatus(fStopAndKill);
-		return false;
-	}
-
-	// Project hit position through collimator to virtual detector plane
-	G4ThreeVector worldPos = preStepPoint->GetPosition();
-	G4ThreeVector localPos = transform.TransformPoint(worldPos);
+	if (T <= 0.0) return false;
 
 	// Project position from FD surface to detector plane
 	// The FD surface is at the collimator center; the detector plane is
@@ -1006,12 +1040,17 @@ G4bool TsForcedDetectionProjection::ProcessHits(G4Step* aStep, G4TouchableHistor
 	// Check if projected position falls within detector active area.
 	// Use >= to reject photons exactly at the boundary (prevents clamping
 	// artifacts where boundary photons accumulate on edge pixels).
-	if (std::abs(projX) >= fDetectorHLX || std::abs(projY) >= fDetectorHLY) {
-		aStep->GetTrack()->SetTrackStatus(fStopAndKill);
-		return false;
-	}
+	if (std::abs(projX) >= fDetectorHLX || std::abs(projY) >= fDetectorHLY) return false;
 
 	G4int pixelID = ComputePixelID(projX, projY);
+
+	// Russian roulette on low transmission (off unless RouletteTransmissionFraction > 0). Unbiased:
+	// E[recorded T] = (T / thr) * thr = T. Applied after the detector-area test so that photons
+	// which could not score anyway draw no random number.
+	if (fRouletteThreshold > 0.0 && T < fRouletteThreshold) {
+		if (G4UniformRand() * fRouletteThreshold >= T) return false;
+		T = fRouletteThreshold;
+	}
 
 	G4double E_keV = E_k / keV;
 
@@ -1029,6 +1068,7 @@ G4bool TsForcedDetectionProjection::ProcessHits(G4Step* aStep, G4TouchableHistor
 		entry.smearedEnergy_keV = E_keV;  // no smearing
 		entry.weight = weight * T;
 		entry.scatterOrder = scatterOrder;
+		entry.detectorID = detectorID;
 		fEventHits.push_back(entry);
 	} else {
 		// Apply energy smearing to the REAL photon energy (not T*E_k)
@@ -1059,12 +1099,10 @@ G4bool TsForcedDetectionProjection::ProcessHits(G4Step* aStep, G4TouchableHistor
 			entry.smearedEnergy_keV = smearedE_keV;
 			entry.weight = weight * T * crystalEff;
 			entry.scatterOrder = scatterOrder;
+			entry.detectorID = detectorID;
 			fEventHits.push_back(entry);
 		}
 	}
-
-	// Kill the track — this photon has been scored
-	aStep->GetTrack()->SetTrackStatus(fStopAndKill);
 
 	return true;
 }
@@ -1109,7 +1147,7 @@ void TsForcedDetectionProjection::UserHookForEndOfEvent()
 		fPixelID = hit.pixelID;
 		fTrueEnergy = (G4float)(hit.trueEnergy_keV * keV);
 		fSmearedEnergy = (G4float)(hit.smearedEnergy_keV * keV);
-		fDetectorID = fDetectorIDValue;
+		fDetectorID = hit.detectorID;
 		fWeight = (G4float)(hit.weight);
 		fScatterOrder = hit.scatterOrder;
 		fNtuple->Fill();

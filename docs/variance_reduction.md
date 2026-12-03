@@ -65,7 +65,7 @@ carry and defaults to `1e-6`, which keeps the wide-angle penetration tail while 
     diverging or fan-beam collimator it would silently model parallel holes. Since v1.1.1 it refuses:
     initialization fails with a `G4Exception` (`SPECT_FD_NonParallelCollimator`) if the scorer is given
     a nonzero `FocalLengthX` or `FocalLengthY` (the names `TsParallelHoleCollimator` uses, so copying
-    the collimator's parameters brings them along), or if the same deck defines a
+    the collimator's parameters brings them along), or if the deck itself defines a
     `TsParallelHoleCollimator` with a nonzero focal length. Use full transport (`TsEDepSpectrum` behind
     the physical collimator) for converging or diverging collimators.
 
@@ -135,6 +135,60 @@ which yields clean projection statistics from far fewer histories. That gain is 
 high-resolution collimators such as LEHR and for count-starved views (low activity, late decay). Judge
 the gain at matched statistical precision rather than at matched histories, and remember that the
 startup cost of tabulating transmission makes very short runs understate it.
+
+### One transport for the whole orbit: `ForcedDetectionOrbit`
+
+One deck per view transports the patient once per view, and the patient is where the time goes.
+`TsForcedDetectionOrbit` scores every view from a single transport. It keeps one virtual scoring
+plane per view and never kills the photon. Each view is scored at the photon's **first** crossing of
+that view's plane, with `ForcedDetectionProjection`'s collimator model, pixel mapping and output
+columns. The view is then closed for the rest of that photon's track.
+
+**Why it is unbiased.** The planes are virtual, so nothing in the transport sees them. Up to its first
+crossing of plane *k*, a photon's history is therefore distributed here as it is in a single-view
+deck for view *k*, where that photon would be killed at the crossing. The single-view estimator is a
+function of the photon's state at that crossing, and this scorer evaluates that function on that
+state. Each view therefore keeps its own deck's expectation and variance at an equal number of
+histories. Later crossings of plane *k* are ignored, because the
+single-view deck would already have killed that photon. `tests/test_orbit_equivalence.py` checks this
+row by row. With photon-only transport and a shared seed, every event starts from one random state in
+both runs, and the orbit's rows for each view reproduce that view's single-view deck row for row
+(per-pixel sums agree to 1e-16).
+
+**What changes is the correlation between views.** Views now share histories, so their Monte Carlo
+errors are positively correlated. Estimate per-view uncertainty from independent runs (different
+`Ts/Seed`), not from the rows of one run. If a study needs statistically independent views, it
+needs independent transports.
+
+**Geometry.** The scorer builds no geometry per view. Attach it to one parallel-world `TsCylinder`
+around the rotation axis that contains every plane. The scorer tests each step inside the shell
+against all planes analytically and aborts (`SPECT_FDO_Shell`) if the shell misses part of any plane.
+Adjacent views' planes intersect, so they could not share a single parallel world as boxes anyway.
+
+| Parameter | Meaning |
+|---|---|
+| `dv:Sc/<name>/ViewAngles` | one angle per view; the detector sits along (-sin b, -cos b, 0) from the z axis |
+| `dv:Sc/<name>/ViewRadii` | one rotation-axis to collimator-**front-face** distance per view (non-circular orbits are just a list) |
+| `d:Sc/<name>/ViewAxialCenter` | z of the plate centers (default 0) |
+| `d:Sc/<name>/SurfaceHLX`, `SurfaceHLY` | plate half extents (default: the detector's) |
+| `d:Sc/<name>/SurfaceHLZ` | plate half thickness; photons are scored on its front face (default 0.05 mm, as a single-view `TsBox`) |
+
+Pixel column `ix` runs along (cos b, -sin b, 0) and row `iy` along +z, and `DetectorID` is the view
+index. This is the PyTomography convention, with b = 0 putting the detector at -y. A runnable deck is
+[`examples/vr/forced_detection_orbit.txt`](https://github.com/bertoletlab/topas-spect-release/blob/main/examples/vr/forced_detection_orbit.txt).
+
+### Keeping list-mode output small
+
+Both forced-detection scorers accept two controls that shrink list-mode output without biasing it.
+Both are off by default.
+
+- `d:Sc/<name>/ScoreEnergyMin` / `ScoreEnergyMax`: photons whose **true** energy lies outside the
+  range are never recorded. Set the range wide enough that post-hoc energy blurring cannot carry a
+  photon into a window from outside it (window edges ± 3 σ of the resolution).
+- `u:Sc/<name>/RouletteTransmissionFraction` = f: a photon whose transmission T is below
+  f × `HoleFraction` is kept with probability T / (f × `HoleFraction`) and recorded at
+  f × `HoleFraction`. The expected weight is unchanged. What goes is the long list of
+  near-zero-weight penetration-tail rows that `MinTransmissionFraction = 1e-6` otherwise keeps.
 
 ## Which to use
 

@@ -28,6 +28,7 @@
 #define TsForcedDetectionProjection_hh
 
 #include "TsVNtupleScorer.hh"
+#include "G4ThreeVector.hh"
 #include <map>
 #include <vector>
 
@@ -46,7 +47,32 @@ public:
 	void UserHookForEndOfRun();
 	void AbsorbResultsFromWorkerScorer(TsVScorer* workerScorer);
 
-private:
+	// Protected rather than private so TsForcedDetectionOrbit (one transport, many views) can
+	// reuse the collimator model, the pixel mapping and the hit buffer unchanged.
+protected:
+	// Everything this scorer does to one photon once its position and direction are expressed in
+	// a detector's local frame (local +z toward the detector, localPos on the scoring surface):
+	// transmission, projection to the virtual detector plane, roulette, smearing/windowing or
+	// list-mode recording, and buffering. Returns false where the original ProcessHits returned
+	// false (no contribution possible), true otherwise. Never touches the track: the caller decides
+	// whether the photon is killed (single view) or continues (orbit).
+	G4bool ScoreProjected(G4double E_k, G4double weight, const G4ThreeVector& localPos,
+						  const G4ThreeVector& localDir, G4int scatterOrder, G4int detectorID);
+
+	// DISK CONTROLS (both off by default; the shipped behaviour is unchanged when unset).
+	// RouletteTransmissionFraction f_R: a photon whose transmission T is below f_R * HoleFraction
+	// survives with probability T / (f_R * HoleFraction) and is then recorded at T = f_R *
+	// HoleFraction. The expectation is unchanged; what goes is the long list of near-zero-weight
+	// penetration-tail rows. 0 disables.
+	G4double fRouletteFraction;
+	G4double fRouletteThreshold;   // f_R * HoleFraction, set once
+	// ScoreEnergyMin/Max: photons whose TRUE energy lies outside [min, max] are not recorded at
+	// all (any mode). Set it wide enough that the post-hoc energy blur cannot move a photon into a
+	// window from outside it (window edges +- 3 sigma of the resolution).
+	G4bool fHasEnergyGate;
+	G4double fScoreEnergyMin;
+	G4double fScoreEnergyMax;
+
 	// Collimator geometry parameters
 	G4double fHoleDiameter;
 	G4double fSeptalThickness;
@@ -136,6 +162,7 @@ private:
 		G4double smearedEnergy_keV;
 		G4double weight;  // transmission T * upstream weight
 		G4int scatterOrder;  // 0 = primary (unscattered), 1 = scattered (order >= 1)
+		G4int detectorID;    // DetectorID parameter here; the view index in TsForcedDetectionOrbit
 	};
 	std::vector<FDHitEntry> fEventHits;
 

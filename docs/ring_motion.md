@@ -68,6 +68,11 @@ tests assert that no detector penetrates the body at any gantry angle.
 
 ## Geometry only, or geometry plus an acquisition
 
+Each column is a moving group with its origin at the collimator face, holding a tungsten
+parallel-hole collimator from the system preset, the CZT crystal (`Crystal<i>`) and a tungsten housing
+open at the front. The housing matters: without it photons reach the crystal through its sides, which
+in a 177Lu test outnumbered the collimated photopeak events about a hundredfold.
+
 By default the deck carries geometry and motion and no radiation, which is what you want to watch the
 motion in the viewer and confirm the docking.
 

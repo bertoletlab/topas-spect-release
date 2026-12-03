@@ -6,7 +6,7 @@
 # The deck adds World, physics, source, scorer, and the Z placement (d:Ge/Det/TransZ).
 
 sv:Ma/CZT/Components = 3 "Cadmium" "Zinc" "Tellurium"
-uv:Ma/CZT/Fractions  = 3 0.4632 0.0300 0.5068
+uv:Ma/CZT/Fractions  = 3 0.42995 0.02778 0.54227   # Cd0.9Zn0.1Te by mass (Cd 112.414, Zn 65.38, Te 127.60)
 d:Ma/CZT/Density     = 5.78 g/cm3
 
 s:Ge/Det/Type = "TsPixelatedBox"

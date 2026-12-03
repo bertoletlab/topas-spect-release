@@ -22,10 +22,74 @@ Examples:
 import argparse, math, os
 
 # (label, tangential half-width mm, axial half-length mm, CZT half-thickness mm)
+# Crystals use the CZT material defined in every deck (Cd0.9Zn0.1Te, 5.78 g/cm3, as systems/starguide.txt).
+# StarGuide columns hold 16 x 112 pixels on the 2.46 mm collimator pitch, so the crystal spans
+# 39.36 x 275.52 mm and the scorer pixels come out at exactly 2.46 mm.
 SYSTEMS = {
-    "starguide": dict(ndet=12, hlx=19.65, hly=137.5, hlz=3.625, mat="G4_CADMIUM_TELLURIDE", color="60 90 230"),
-    "ring":      dict(ndet=16, hlx=25.0,  hly=120.0, hlz=4.0,   mat="G4_CADMIUM_TELLURIDE", color="60 90 230"),
+    "starguide": dict(ndet=12, hlx=19.68, hly=137.76, hlz=3.625, mat="CZT", color="60 90 230"),
+    "ring":      dict(ndet=16, hlx=25.0,  hly=120.0, hlz=4.0,   mat="CZT", color="60 90 230"),
 }
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PRESETS = {"starguide": os.path.join(HERE, "..", "systems", "starguide.txt")}
+
+
+def read_collimator_preset(path):
+    """Hole diameter, septal thickness and length (mm), plus HoleShape/Lattice when the preset sets
+    them, from a systems/*.txt preset."""
+    import re
+    txt = open(path).read()
+    def g(k):
+        m = re.search(rf"d:Ge/Collim/{k}\s*=\s*([0-9.]+)\s*mm", txt)
+        if not m:
+            raise SystemExit(f"{path}: no Ge/Collim/{k}")
+        return float(m.group(1))
+    col = dict(hole=g("HoleDiameter"), septum=g("SeptalThickness"), length=g("CollimatorLength"))
+    for k in ("HoleShape", "Lattice"):
+        m = re.search(rf's:Ge/Collim/{k}\s*=\s*"([^"]+)"', txt)
+        if m:
+            col[k] = m.group(1)
+    return col
+
+
+def column_children(i, sysd, col, side, back, gap=0.25):
+    """Collimator, CZT crystal and tungsten housing inside the moving column group Det{i}.
+
+    The group origin is the collimator face; +z points away from the patient (the group's RotY
+    turns +z outward). The housing is open at the front: its air cavity runs flush with the face, so
+    photons reach the crystal only through the holes, the septa or the housing walls. Without the
+    housing the 7.25 mm CZT sides face the patient directly, which in a 177Lu IEC test admitted about
+    100 times the collimated photopeak rate (topas-spect lessons, 2026-11-19).
+    """
+    pitch = col["hole"] + col["septum"]
+    nhx = max(1, int(round(2 * sysd["hlx"] / pitch)))
+    nhy = max(1, int(round(2 * sysd["hly"] / pitch)))
+    L, thk = col["length"], 2 * sysd["hlz"]
+    cx = max(nhx * pitch / 2, sysd["hlx"]) + 0.01
+    cy = max(nhy * pitch / 2, sysd["hly"]) + 0.01
+    hz_cav = (L + gap + thk) / 2
+    hz_sh = hz_cav + back / 2
+    return [f's:Ge/Shield{i}/Type = "TsBox"', f's:Ge/Shield{i}/Parent = "Det{i}"', f's:Ge/Shield{i}/Material = "Tungsten"',
+            f"d:Ge/Shield{i}/HLX = {cx + side:.3f} mm", f"d:Ge/Shield{i}/HLY = {cy + side:.3f} mm",
+            f"d:Ge/Shield{i}/HLZ = {hz_sh:.3f} mm", f"d:Ge/Shield{i}/TransZ = {hz_sh:.3f} mm",
+            f's:Ge/Shield{i}/Color = "grey"',
+            f's:Ge/Cavity{i}/Type = "TsBox"', f's:Ge/Cavity{i}/Parent = "Shield{i}"', f's:Ge/Cavity{i}/Material = "G4_AIR"',
+            f"d:Ge/Cavity{i}/HLX = {cx:.3f} mm", f"d:Ge/Cavity{i}/HLY = {cy:.3f} mm", f"d:Ge/Cavity{i}/HLZ = {hz_cav:.3f} mm",
+            f"d:Ge/Cavity{i}/TransZ = {-hz_sh + hz_cav:.3f} mm", f'b:Ge/Cavity{i}/Invisible = "True"',
+            f's:Ge/Collim{i}/Type = "TsParallelHoleCollimator"', f's:Ge/Collim{i}/Parent = "Cavity{i}"',
+            f's:Ge/Collim{i}/Material = "Tungsten"', f"d:Ge/Collim{i}/HoleDiameter = {col['hole']} mm",
+            f"d:Ge/Collim{i}/SeptalThickness = {col['septum']} mm", f"d:Ge/Collim{i}/CollimatorLength = {L} mm",
+            *[f's:Ge/Collim{i}/{k} = "{col[k]}"' for k in ("HoleShape", "Lattice") if k in col],
+            f's:Ge/Collim{i}/Hole/Material = "G4_AIR"', f"i:Ge/Collim{i}/NHolesX = {nhx}", f"i:Ge/Collim{i}/NHolesY = {nhy}",
+            f"d:Ge/Collim{i}/TransZ = {-hz_cav + L / 2:.3f} mm",
+            f's:Ge/Crystal{i}/Type = "TsBox"', f's:Ge/Crystal{i}/Parent = "Cavity{i}"', f's:Ge/Crystal{i}/Material = "{sysd["mat"]}"',
+            f"d:Ge/Crystal{i}/HLX = {sysd['hlx']} mm", f"d:Ge/Crystal{i}/HLY = {sysd['hly']} mm", f"d:Ge/Crystal{i}/HLZ = {sysd['hlz']} mm",
+            f"d:Ge/Crystal{i}/TransZ = {-hz_cav + L + gap + sysd['hlz']:.3f} mm", f's:Ge/Crystal{i}/Color = "tc_det"']
+
+
+TUNGSTEN = ['sv:Ma/Tungsten/Components = 1 "Tungsten"', "uv:Ma/Tungsten/Fractions = 1 1.0",
+            "d:Ma/Tungsten/Density = 19.3 g/cm3"]
+
 
 def contour_from_ellipse(a, b):
     """Return R(theta_deg) for an ellipse with semi-axes a (x), b (z)."""
@@ -117,7 +181,7 @@ def collision_safe_radii(R, N, clearance, gantry, sweep, hlx):
     return out
 
 
-def acquire_block(N, sysd, a):
+def acquire_block(N, sysd, a, scored="Det"):
     """Activity in the body and one projection scorer per detector.
 
     Lesion coordinates are in the body's own frame, which is rotated 90 degrees
@@ -151,7 +215,7 @@ def acquire_block(N, sysd, a):
               f"{px:.3f} x {py:.3f} mm ----"]
     for i in range(N):
         s = f"Sc/Det{i}Proj"
-        L += [f's:{s}/Quantity = "StarGuideProjection"', f's:{s}/Component = "Det{i}"',
+        L += [f's:{s}/Quantity = "StarGuideProjection"', f's:{s}/Component = "{scored}{i}"',
               f'd:{s}/PixelSizeX = {px:.4f} mm', f'd:{s}/PixelSizeY = {py:.4f} mm',
               f'i:{s}/NPixelsX = {npx}', f'i:{s}/NPixelsY = {npy}',
               f'd:{s}/EnergyWindowLow  = 126.5 keV', f'd:{s}/EnergyWindowHigh = 154.6 keV',
@@ -187,6 +251,12 @@ def main():
     p.add_argument("--pixel", type=float, default=2.46,
                    help="detector pixel pitch (mm) with --acquire")
     p.add_argument("--threads", type=int, default=4, help="threads with --acquire")
+    p.add_argument("--preset", help="systems/*.txt preset for the collimator (default: the system's own)")
+    p.add_argument("--no-collimator", action="store_true",
+                   help="bare CZT columns as before 2026-11-19 (geometry/motion display only; "
+                        "photons then enter the crystal sides, so never score with it)")
+    p.add_argument("--housing-side", type=float, default=4.0, help="tungsten housing side walls (mm)")
+    p.add_argument("--housing-back", type=float, default=6.0, help="tungsten housing back plate (mm)")
     a = p.parse_args()
 
     sysd = dict(SYSTEMS[a.system]); N = a.ndet or sysd["ndet"]
@@ -194,7 +264,14 @@ def main():
          else contour_from_radii(a.radii) if a.radii
          else contour_from_dicom(a.dicom, a.hu_threshold, a.axial_frac) if a.dicom
          else p.error("give --ellipse A B, --radii ..., or --dicom DIR"))
-    Rc = collision_safe_radii(R, N, a.clearance, a.gantry, a.sweep, sysd["hlx"])
+    col = None
+    if not a.no_collimator:
+        preset = a.preset or PRESETS.get(a.system)
+        if preset is None:
+            raise SystemExit(f"--system {a.system} has no collimator preset: give --preset or --no-collimator")
+        col = read_collimator_preset(preset)
+    half_w = sysd["hlx"] + (a.housing_side if col else 0.0)
+    Rc = collision_safe_radii(R, N, a.clearance, a.gantry, a.sweep, half_w)
 
     Na, Nac, Nr = a.napproach, a.nacquire, 8; Ntot = Na + Nac + Nr
     def state(k):
@@ -202,7 +279,11 @@ def main():
         if k < Na+Nac:
             kk = k-Na; return 1.0, a.gantry*(kk+1)/Nac, a.sweep*math.sin(2*math.pi*kk/8)
         kk = k-(Na+Nac); f = 1-(kk+1)/Nr; return f, a.gantry*f, 0.0
-    times = " ".join(str(k) for k in range(Ntot))
+    # One second per frame. OpenTOPAS Step time features read Times as the RIGHT edge of each step and
+    # wrap at the last entry (TsDoubleFromTimeFeatureStep: upper_bound(t), t -= Times[last]), whereas the
+    # sequence times sit at left edges k. Right edges 1..Ntot with TimelineEnd = Ntot keep frame k on
+    # Values[k], including the last frame; left edges 0..Ntot-1 shifted frames and wrapped the last one.
+    times = " ".join(str(k + 1) for k in range(Ntot))
 
     src = f"ellipse {a.ellipse}" if a.ellipse else "measured radii" if a.radii else f"DICOM {a.dicom}"
     L = [f"# {a.system} ring motion from {src}",
@@ -212,11 +293,11 @@ def main():
           if a.acquire else
           "# HOME -> APPROACH (contour-hug) -> ACQUIRE (gantry+sweep) -> RETRACT. No radiation; open in the Qt GUI, click run."),
          f"i:Ts/NumberOfThreads = {a.threads if a.acquire else 1}",
-         f"i:Tf/NumberOfSequentialTimes = {Ntot}", "d:Tf/TimelineStart = 0. s", f"d:Tf/TimelineEnd = {Ntot-1}. s",
+         f"i:Tf/NumberOfSequentialTimes = {Ntot}", "d:Tf/TimelineStart = 0. s", f"d:Tf/TimelineEnd = {Ntot}. s",
          "d:Ge/World/HLX = 420. mm", "d:Ge/World/HLY = 420. mm", "d:Ge/World/HLZ = 420. mm", 's:Ge/World/Material = "Vacuum"',
          'b:Ge/World/Invisible = "True"', 'sv:Ph/Default/Modules = 1 "g4em-penelope"',
          f'iv:Gr/Color/tc_det = 3 {sysd["color"]}', f'sv:Ma/CZT/Components = 3 "Cadmium" "Zinc" "Tellurium"',
-         'uv:Ma/CZT/Fractions = 3 0.430 0.028 0.542', 'd:Ma/CZT/Density = 5.78 g/cm3',
+         'uv:Ma/CZT/Fractions = 3 0.42995 0.02778 0.54227', 'd:Ma/CZT/Density = 5.78 g/cm3'] + (TUNGSTEN if col else []) + [
          # a body ellipse for context (approx bounding size)
          's:Ge/Body/Type = "G4EllipticalTube"', 's:Ge/Body/Parent = "World"', 's:Ge/Body/Material = "G4_TISSUE_SOFT_ICRP"',
          f'd:Ge/Body/HLX = {max(Rc)-a.clearance:.0f} mm', f'd:Ge/Body/HLY = 130. mm', f'd:Ge/Body/HLZ = {min(Rc)-a.clearance:.0f} mm',
@@ -229,14 +310,20 @@ def main():
         xs = " ".join(f"{(a.home+(Rc[i]-a.home)*state(k)[0])*s:.2f}" for k in range(Ntot))
         zs = " ".join(f"{(a.home+(Rc[i]-a.home)*state(k)[0])*c:.2f}" for k in range(Ntot))
         rs = " ".join(f"{-th+state(k)[2]:.2f}" for k in range(Ntot))
-        L += [f's:Ge/{n}/Type = "TsBox"', f's:Ge/{n}/Parent = "Gantry"', f's:Ge/{n}/Material = "{sysd["mat"]}"',
-              f'd:Ge/{n}/HLX = {sysd["hlx"]} mm', f'd:Ge/{n}/HLY = {sysd["hly"]} mm', f'd:Ge/{n}/HLZ = {sysd["hlz"]} mm',
-              f's:Ge/{n}/Color = "tc_det"',
+        if col:
+            L += [f's:Ge/{n}/Type = "Group"', f's:Ge/{n}/Parent = "Gantry"']
+        else:
+            L += [f's:Ge/{n}/Type = "TsBox"', f's:Ge/{n}/Parent = "Gantry"', f's:Ge/{n}/Material = "{sysd["mat"]}"',
+                  f'd:Ge/{n}/HLX = {sysd["hlx"]} mm', f'd:Ge/{n}/HLY = {sysd["hly"]} mm', f'd:Ge/{n}/HLZ = {sysd["hlz"]} mm',
+                  f's:Ge/{n}/Color = "tc_det"']
+        L += [
               f'd:Ge/{n}/TransX = Tf/{n}X/Value mm', f's:Tf/{n}X/Function = "Step"', f'dv:Tf/{n}X/Times = {Ntot} {times} s', f'dv:Tf/{n}X/Values = {Ntot} {xs} mm',
               f'd:Ge/{n}/TransZ = Tf/{n}Z/Value mm', f's:Tf/{n}Z/Function = "Step"', f'dv:Tf/{n}Z/Times = {Ntot} {times} s', f'dv:Tf/{n}Z/Values = {Ntot} {zs} mm',
               f'd:Ge/{n}/RotY = Tf/{n}R/Value deg', f's:Tf/{n}R/Function = "Step"', f'dv:Tf/{n}R/Times = {Ntot} {times} s', f'dv:Tf/{n}R/Values = {Ntot} {rs} deg']
+        if col:
+            L += column_children(i, sysd, col, a.housing_side, a.housing_back)
     if a.acquire:
-        L += acquire_block(N, sysd, a)
+        L += acquire_block(N, sysd, a, scored="Crystal" if col else "Det")
     else:
         L += ['s:Gr/View/Type = "OpenGL"', 'd:Gr/View/Theta = 62 deg', 'd:Gr/View/Phi = 26 deg',
               'u:Gr/View/Zoom = 1.1',

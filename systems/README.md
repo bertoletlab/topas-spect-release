@@ -40,7 +40,7 @@ unless noted.
 | `ge_uhehr.txt` | GE Infinia | UHEHR | 3.0/1.9/80 | Lead / NaI 25.4 | B | GE Infinia DS |
 | `dspect.txt`   | Spectrum Dyn. D-SPECT | tungsten square-hole | 2.26/0.2/21.7 (square) | Tungsten / CZT 5.0 | B | Gambhir 2009 |
 | `ge870czt_wehr.txt` | GE Discovery 870 CZT | WEHR (square) | 2.26/0.2/45 (square) | Tungsten / CZT 7.25 | B | Ito 2021 |
-| `starguide.txt`   | GE StarGuide   | WEHR-analog | calibrated (see file) | Tungsten / CZT 7.25 | analog | calibrated, not vendor geometry |
+| `starguide.txt`   | GE StarGuide   | square-hole analog | 1.80/0.66/34 (square) | Tungsten / CZT 7.25 | analog | calibrated to Zorz 2024 planar sensitivity and resolution, not vendor geometry |
 
 The GE Anger family geometry is shared across Infinia/InfiniaVC, Millennium VG, Discovery
 NM/CT 670(Pro)/630, Optima NM/CT 640, and Discovery NM/CT 870 (NaI mode).
